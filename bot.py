@@ -940,14 +940,15 @@ def _ydl_base_opts() -> Dict[str, Any]:
 # محدودیت حجم را به‌جای داخل فرمت، با opts["max_filesize"] اعمال می‌کنیم (گرم‌تر و مطمئن‌تر).
 
 # انتخاب کیفیت توسط کاربر (دکمه‌های 360/720/1080).
-# فرمت‌ها ساده و «پیش‌رونده» (progressive) هستند تا هم روی کلاینت وب (DASH: bestvideo+bestaudio)
-# و هم روی mweb (فقط HLS تکه‌ای) جواب بدهند. رانگ‌های نردبان ممکن است کلاینت‌های مختلف
-# را فعال کنند؛ سلکتور best[height<=X]/best تقریباً همه‌جا معتبر است.
-FORMAT_VIDEO = "best[height<=1080]/best"
+# فرمت‌ها «پیش‌رونده» هستند تا هم در DASH (وب) و هم در HLS (mweb) کار کنند.
+# زنجیره همیشه با /worst تمام می‌شود تا حتی در بدترین حالت (ویدیوهایی که best
+# یا progressive ترکیبی ندارند) یک فرمت برگردد و «Requested format is not available»
+# نگیریم. کیفیت در بدترین حالت پایین می‌آید ولی دانلود انجام می‌شود.
+FORMAT_VIDEO = "best[height<=1080]/b/best/worst"
 QUALITY_FORMATS: Dict[str, str] = {
-    "360": "best[height<=360]/best",
-    "720": "best[height<=720]/best",
-    "1080": "best[height<=1080]/best",
+    "360": "best[height<=360]/b/best/worst",
+    "720": "best[height<=720]/b/best/worst",
+    "1080": "best[height<=1080]/b/best/worst",
 }
 
 # --- نردبان تلاش یوتیوب: اگر یک کلاینت شکست خورد با بعدی امتحان می‌کنیم ---
@@ -1435,7 +1436,7 @@ def probe_link_sync(url: str) -> Dict[str, Any]:
     opts.pop("playlist_items", None)
     # format صریحِ همیشه‌موفق — چون فقط متادیتا می‌خواهیم و برخی ویدیوها
     # فقط HLS دارند و سِلکتور پیش‌فرض bv*+ba روی آن‌ها خطای not available می‌دهد.
-    opts.update({"extract_flat": "in_playlist", "skip_download": True, "format": "best"})
+    opts.update({"extract_flat": "in_playlist", "skip_download": True, "format": "best/worst"})
     info = _extract_with_fallback(url, opts, download=False)
     if info and info.get("_type") == "playlist":
         entries = []
@@ -2918,7 +2919,7 @@ def inline_search_sync(query: str) -> List[Dict[str, Any]]:
     """جستجوی سبک یوتیوب (flat، بدون فرمت‌ها) برای نتایج اینلاین."""
     opts = _ydl_base_opts()
     opts.pop("playlist_items", None)
-    opts.update({"extract_flat": "discard_in_response", "skip_download": True, "format": "best"})
+    opts.update({"extract_flat": "discard_in_response", "skip_download": True, "format": "best/worst"})
     info = _extract_with_fallback(f"ytsearch6:{query}", opts, download=False)
     entries = (info or {}).get("entries") or []
     out: List[Dict[str, Any]] = []
