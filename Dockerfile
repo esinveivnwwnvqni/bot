@@ -33,17 +33,16 @@ RUN curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
     && apt-get install -y --no-install-recommends nodejs \
     && node --version && npm --version
 
-# سرور PO-Token (bgutil). --legacy-peer-deps برای سازگاری با TypeScript 6 و
-# ابزارهای ۲۰۲۶ لازم است. اگر شکست بخورد، با cat خطای کامل در لاگ بیلد چاپ می‌شود.
+# سرور PO-Token (bgutil) با Deno — نسخه‌ی ۲۰۲۶ دیگر npm script «build» ندارد؛
+# سرورش با deno اجرا می‌شود (deno را قبلاً در مرحله‌ی بالا نصب کردیم).
+# --omit=dev فقط دپندنسی‌های تولید را نصب می‌کند؛ سپس deno cache پکیج‌های TS را.
 RUN git clone --depth=1 https://github.com/Brainicism/bgutil-ytdlp-pot-provider.git /opt/pot \
     && cd /opt/pot/server \
-    && (npm install --no-audit --no-fund --legacy-peer-deps \
-        && npm run build) \
+    && npm install --no-audit --no-fund --omit=dev --legacy-peer-deps \
+    && deno cache --frozen src/main.ts \
     || (echo "===== POT-BUILD-FAILED =====" \
-        && echo "node: $(node --version)  npm: $(npm --version)" \
-        && ls -la /opt/pot/ 2>/dev/null \
-        && echo "----- last 60 lines of /tmp/pot-build.log: -----" \
-        && (tail -n 60 /tmp/pot-build.log 2>/dev/null || echo "(no log)"))
+        && echo "deno: $(deno --version 2>/dev/null | head -1)" \
+        && ls -la /opt/pot/server 2>/dev/null)
 
 WORKDIR /app
 
