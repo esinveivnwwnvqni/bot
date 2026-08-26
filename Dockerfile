@@ -27,12 +27,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # سرور PO-Token (bgutil) — توکن‌های معتبر وب برای yt-dlp تولید می‌کند تا دیوار
 # «Sign in to confirm you're not a bot» روی آی‌پی دیتاسنتر عبور شود.
-# اگر build آن شکست بخورد، بقیه‌ی ایمیج سالم می‌ماند و ربات بدونش هم بالا می‌آید.
-RUN git clone --depth=1 https://github.com/Brainicism/bgutil-ytdlp-pot-provider.git /opt/pot \
-    && cd /opt/pot/server \
-    && npm install --no-audit --no-fund \
-    && npm run build \
-    || echo "[docker] WARNING: pot-provider build failed — running without it"
+# اگر build شکست بخورد، ادامه می‌دهیم ولی دلیلش را در لاگ بیلد می‌نویسیم
+# تا در Deploy Logs دیده شود و بشود برطرف کرد.
+RUN (git clone --depth=1 https://github.com/Brainicism/bgutil-ytdlp-pot-provider.git /opt/pot \
+        && cd /opt/pot/server \
+        && npm install --no-audit --no-fund \
+        && npm run build) > /tmp/pot-build.log 2>&1 \
+    || (echo "----- pot-provider build failed: -----" && cat /tmp/pot-build.log)
 
 WORKDIR /app
 

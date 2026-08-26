@@ -938,13 +938,16 @@ def _ydl_base_opts() -> Dict[str, Any]:
 
 # هر زنجیره باید با /best تمام شود تا هیچ‌وقت «Requested format is not available» نگیریم.
 # محدودیت حجم را به‌جای داخل فرمت، با opts["max_filesize"] اعمال می‌کنیم (گرم‌تر و مطمئن‌تر).
-FORMAT_VIDEO = "bestvideo+bestaudio/best"
 
-# انتخاب کیفیت توسط کاربر (دکمه‌های 360/720/1080)
+# انتخاب کیفیت توسط کاربر (دکمه‌های 360/720/1080).
+# فرمت‌ها ساده و «پیش‌رونده» (progressive) هستند تا هم روی کلاینت وب (DASH: bestvideo+bestaudio)
+# و هم روی mweb (فقط HLS تکه‌ای) جواب بدهند. رانگ‌های نردبان ممکن است کلاینت‌های مختلف
+# را فعال کنند؛ سلکتور best[height<=X]/best تقریباً همه‌جا معتبر است.
+FORMAT_VIDEO = "best[height<=1080]/best"
 QUALITY_FORMATS: Dict[str, str] = {
-    "360": "bestvideo[height<=360]+bestaudio/best[height<=360]/best",
-    "720": "bestvideo[height<=720]+bestaudio/best[height<=720]/best",
-    "1080": "bestvideo[height<=1080]+bestaudio/best[height<=1080]/best",
+    "360": "best[height<=360]/best",
+    "720": "best[height<=720]/best",
+    "1080": "best[height<=1080]/best",
 }
 
 # --- نردبان تلاش یوتیوب: اگر یک کلاینت شکست خورد با بعدی امتحان می‌کنیم ---
