@@ -13,14 +13,13 @@ ENV PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
-# ffmpeg: تبدیل صدا/برش | Deno: JS-runtime yt-dlp | node/git: سرور PO-Token برای یوتیوب روی آی‌پی دیتاسنتر
+# ffmpeg: تبدیل صدا/برش | Deno: JS-runtime yt-dlp | git: کلون bgutil
+# (node/npm بعداً جداگانه از NodeSource ورژن ۲۰ نصب می‌شود — debian 12 ورژن ۱۸ دارد که برای bgutil ۲۰۲۶ کافی نیست)
 RUN apt-get update && apt-get install -y --no-install-recommends \
         ffmpeg \
         ca-certificates \
         curl \
         unzip \
-        nodejs \
-        npm \
         git \
     && curl -fsSL -o /tmp/deno.zip \
         https://github.com/denoland/deno/releases/latest/download/deno-x86_64-unknown-linux-gnu.zip \
@@ -29,15 +28,22 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /tmp/deno.zip /var/lib/apt/lists/* \
     && deno --version
 
-# سرور PO-Token (bgutil) — توکن‌های معتبر وب برای yt-dlp تولید می‌کند تا دیوار
-# «Sign in to confirm you're not a bot» روی آی‌پی دیتاسنتر عبور شود.
-# اگر build شکست بخورد، ادامه می‌دهیم ولی دلیلش را در لاگ بیلد می‌نویسیم
-# تا در Deploy Logs دیده شود و بشود برطرف کرد.
-RUN (git clone --depth=1 https://github.com/Brainicism/bgutil-ytdlp-pot-provider.git /opt/pot \
-        && cd /opt/pot/server \
-        && npm install --no-audit --no-fund \
-        && npm run build) > /tmp/pot-build.log 2>&1 \
-    || (echo "----- pot-provider build failed: -----" && cat /tmp/pot-build.log)
+# Node.js 20 (bgutil به آن نیاز دارد؛ debian 12 فقط 18 دارد)
+RUN curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
+    && apt-get install -y --no-install-recommends nodejs \
+    && node --version && npm --version
+
+# سرور PO-Token (bgutil). --legacy-peer-deps برای سازگاری با TypeScript 6 و
+# ابزارهای ۲۰۲۶ لازم است. اگر شکست بخورد، با cat خطای کامل در لاگ بیلد چاپ می‌شود.
+RUN git clone --depth=1 https://github.com/Brainicism/bgutil-ytdlp-pot-provider.git /opt/pot \
+    && cd /opt/pot/server \
+    && (npm install --no-audit --no-fund --legacy-peer-deps \
+        && npm run build) \
+    || (echo "===== POT-BUILD-FAILED =====" \
+        && echo "node: $(node --version)  npm: $(npm --version)" \
+        && ls -la /opt/pot/ 2>/dev/null \
+        && echo "----- last 60 lines of /tmp/pot-build.log: -----" \
+        && (tail -n 60 /tmp/pot-build.log 2>/dev/null || echo "(no log)"))
 
 WORKDIR /app
 
