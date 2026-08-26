@@ -4,6 +4,10 @@
 # ============================================================
 FROM python:3.12-slim
 
+# این خط فقط برای شکستن کش بیلد است تا هر بار از نو ساخته شود و خطای واقعی
+# بیلدِ bgutil (که قبلاً silent شکست می‌خورد) در لاگ بیاید.
+ARG CACHEBUST=1
+
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
