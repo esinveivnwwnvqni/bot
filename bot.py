@@ -1829,10 +1829,14 @@ async def on_content(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
     ud = context.user_data
     pending: Optional[Dict[str, Any]] = ud.get("pending")
 
-    # ۱) اگر ادمین در حالت ورودیِ پنل است (افزودن کانال/بن/همگانی...)
-    if pending:
+    # ۱) اگر pending داریم، فقط اگر واقعاً مربوط به ادمین است هندل کن
+    #    در غیر این صورت پاکش کن تا مسیر جستجو بلاک نشود
+    if pending and user.id in ADMIN_IDS and pending.get("act") in ("addc", "ban", "unban", "bcast1", "bcast2"):
         await handle_admin_input(update, context, pending)
         return
+    if pending and (user.id not in ADMIN_IDS or pending.get("act") not in ("addc", "ban", "unban", "bcast1", "bcast2")):
+        ud.pop("pending", None)
+        pending = None
 
     # ۲) گیت‌ها: تعمیر / بن / جوین اجباری / کول‌داون
     if not await gate_check(update, context, user, msg):
