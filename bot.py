@@ -2372,8 +2372,8 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     # شاخه‌ی ویژه: qry: از pending استفاده می‌کند، نه REGISTRY
     if data == "qry:sc" or data == "qry:yt":
         platform = "soundcloud" if data == "qry:sc" else "youtube"
-        query = ud.get("pending", {}).get("query") or ""
-        chat_id = user.id  # همیشه مطمئن؛ پیام دکمه در چت خصوصی است
+        query = (context.user_data or {}).get("pending", {}).get("query") or ""
+        chat_id = user.id
         if not query:
             try:
                 await q.answer(L(user.id, "search_empty"), show_alert=True)
