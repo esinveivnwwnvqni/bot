@@ -300,6 +300,11 @@ BTN: Dict[str, Dict[str, str]] = {
     "dl_this": {"fa": "🎧 دانلود این موزیک", "en": "🎧 Download this track"},
     "dl_sc": {"fa": "☁️ دانلود از SoundCloud", "en": "☁️ Get from SoundCloud"},
     "sc_none": {"fa": "☁️ در SoundCloud پیدا نشد.", "en": "☁️ Not found on SoundCloud."},
+    "search_ask": {"fa": "🔍 از کدام پلتفرم جستجو کنم؟", "en": "🔍 Search which platform?"},
+    "search_btn_sc": {"fa": "☁️ SoundCloud", "en": "☁️ SoundCloud"},
+    "search_btn_yt": {"fa": "▶️ YouTube", "en": "▶️ YouTube"},
+    "search_none": {"fa": "🔍 چیزی پیدا نشد.", "en": "🔍 No results."},
+    "search_empty": {"fa": "🔍 یک نام خواننده یا آهنگ بفرست.", "en": "🔍 Send an artist or song name."},
     "listen": {"fa": "🔗 گوش دادن آنلاین", "en": "🔗 Listen online"},
     "lyrics": {"fa": "📝 متن ترانه", "en": "📝 Lyrics"},
     "preview": {"fa": "⏱ پیش‌نمایش", "en": "⏱ Preview"},
@@ -1840,15 +1845,114 @@ async def on_content(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
 
     text = (msg.text or msg.caption or "").strip()
 
-    # ۴) اگر متنی فرستاده شده که لینک ندارد
+    # ۴) اگر متنی فرستاده شده که لینک ندارد → جستجوی موزیک
     if not URL_RE.search(text):
-        if msg.text:
+        if text and msg.text:
+            # اگر در حالت pending دکمه‌ای منتظر انتخاب پلتفرم است
+            if ud.get("pending", {}).get("act") == "search":
+                platform = ud["pending"].get("platform")
+                ud.pop("pending", None)
+                await run_music_search(context, msg.chat_id, user, text, platform)
+                return
+            # در غیر این صورت: پیشنهاد جستجو
+            ud["pending"] = {"act": "search", "query": text}
+            await msg.reply_html(
+                f"🔍 «<b>{esc(text)}</b>»\n\n{L(user.id, 'search_ask')}",
+                reply_markup=InlineKeyboardMarkup([[
+                    InlineKeyboardButton(B(user.id, "search_btn_sc"), callback_data="qry:sc"),
+                    InlineKeyboardButton(B(user.id, "search_btn_yt"), callback_data="qry:yt"),
+                ]]),
+            )
+        elif msg.text:
             await msg.reply_html(L(user.id, "hint", max=MAX_FILE_MB), reply_markup=back_kb())
         return
 
     # ۵) مسیر مشترک لینک
     url = URL_RE.search(text).group(0).rstrip(").,;،")
     await submit_url(context, msg.chat_id, user, url)
+
+
+# ---------------------------------------------------------------------
+# 🔍 جستجوی موزیک در SoundCloud/YouTube (متن ساده از کاربر)
+# ---------------------------------------------------------------------
+
+
+def search_sync(query: str, platform: str, limit: int = 8) -> List[Dict[str, Any]]:
+    """جستجوی فقط متادیتا (بدون دانلود). platform: 'soundcloud' | 'youtube'."""
+    search_prefix = "scsearch10" if platform == "soundcloud" else "ytsearch10"
+    opts = _ydl_base_opts()
+    opts.pop("playlist_items", None)
+    opts.update({
+        "extract_flat": "discard_in_response",
+        "skip_download": True,
+        "format": "best/worst",
+        "default_search": search_prefix,
+    })
+    try:
+        info = _extract_with_fallback(f"{search_prefix}:{query}", opts, download=False)
+    except Exception as exc:
+        log.warning("search_sync failed: %s", exc)
+        return []
+    entries = (info or {}).get("entries") or []
+    out: List[Dict[str, Any]] = []
+    for e in entries:
+        if not isinstance(e, dict):
+            continue
+        url = e.get("url") or e.get("webpage_url") or ""
+        if not url:
+            continue
+        if platform == "soundcloud" and "soundcloud.com" not in url:
+            url = e.get("webpage_url") or url
+        out.append({
+            "id": (e.get("id") or "")[:40],
+            "title": (e.get("title") or "?").strip(),
+            "uploader": (e.get("uploader") or e.get("channel") or e.get("artist") or "").strip(),
+            "duration": e.get("duration") or 0,
+            "url": url,
+        })
+        if len(out) >= limit:
+            break
+    return out
+
+
+async def run_music_search(context: ContextTypes.DEFAULT_TYPE, chat_id: int,
+                           user, query: str, platform: str) -> None:
+    """جستجو و نمایش لیست نتایج به‌صورت دکمه‌های اینلاین."""
+    notice = await context.bot.send_message(chat_id, f"🔍 «{esc(query)}»…",
+                                            parse_mode=ParseMode.HTML)
+    try:
+        results = await asyncio.to_thread(search_sync, query, platform, 8)
+    except Exception as exc:
+        log_exc(exc, "run_music_search")
+        results = []
+    await safe_delete(notice)
+    if not results:
+        await context.bot.send_message(chat_id, L(user.id, "search_none"))
+        return
+
+    rows: List[List[InlineKeyboardButton]] = []
+    for i, r in enumerate(results, 1):
+        title = clean_title(r["title"])
+        if r.get("uploader") and r["uploader"].lower() not in title.lower():
+            title = f"{title} — {r['uploader']}"
+        title = title[:60]
+        dur = fmt_dur(r.get("duration")) if r.get("duration") else ""
+        label = f"{i}. {title}" + (f"  ({dur})" if dur else "")
+        prefix = "scs" if platform == "soundcloud" else "yt"
+        tok = reg_token_add(kind=prefix, owner=user.id, url=r["url"],
+                            title=r["title"], platform=platform)
+        rows.append([InlineKeyboardButton(label, callback_data=f"{prefix}:{tok}")])
+    header = f"🔍 <b>{esc(query)}</b>\n\n"
+    if platform == "soundcloud":
+        header += "☁️ نتایج SoundCloud:\n"
+    else:
+        header += "▶️ نتایج YouTube:\n"
+    try:
+        await context.bot.send_message(chat_id, header, parse_mode=ParseMode.HTML,
+                                       reply_markup=InlineKeyboardMarkup(rows))
+    except TelegramError as exc:
+        log_exc(exc, "search-results")
+        await context.bot.send_message(chat_id, L(user.id, "err_generic"))
 
 
 async def deliver_media(
@@ -2264,7 +2368,8 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     parts = data.split(":")
     head = parts[0] if parts else ""
 
-    simple_heads = ("s:", "sc:", "v:", "q:", "ly:", "pv:", "rg:", "cf:", "f:", "pl:", "rh:")
+    simple_heads = ("s:", "sc:", "v:", "q:", "ly:", "pv:", "rg:", "cf:", "f:", "pl:", "rh:",
+                   "qry:", "scs:", "yt:")
     matched = next((h for h in simple_heads if data.startswith(h)), None)
     if matched:
         tok = data[len(matched):]
@@ -2329,6 +2434,30 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
                 return
             await send_music_by_query(context, chat_id, f"{ent.get('query')} song", user.id,
                                        platform="soundcloud")
+            return
+
+        # --- انتخاب پلتفرم برای جستجوی متنی ---
+        if matched == "qry:":
+            platform = "soundcloud" if data == "qry:sc" else "youtube"
+            query = ud.get("pending", {}).get("query") or ""
+            if not query:
+                try:
+                    await q.answer(L(user.id, "search_empty"), show_alert=True)
+                except TelegramError:
+                    pass
+                return
+            await run_music_search(context, chat_id, user, query, platform)
+            return
+
+        # --- دانلود یک نتیجه‌ی انتخاب‌شده از جستجو ---
+        if matched in ("scs:", "yt:"):
+            if ent.get("kind") not in ("scs", "yt"):
+                return
+            url = ent.get("url") or ""
+            platform = ent.get("platform") or ("soundcloud" if matched == "scs:" else "youtube")
+            title = ent.get("title") or ""
+            await send_music_by_query(context, chat_id, url, user.id,
+                                       source_title=title, platform=platform)
             return
 
         # --- متن ترانه ---
