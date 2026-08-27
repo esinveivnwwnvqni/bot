@@ -2373,14 +2373,21 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     if data == "qry:sc" or data == "qry:yt":
         platform = "soundcloud" if data == "qry:sc" else "youtube"
         query = ud.get("pending", {}).get("query") or ""
-        chat_id = q.message.chat_id if isinstance(q.message, Message) and hasattr(q.message, "chat_id") else user.id
+        chat_id = user.id  # همیشه مطمئن؛ پیام دکمه در چت خصوصی است
         if not query:
             try:
                 await q.answer(L(user.id, "search_empty"), show_alert=True)
             except TelegramError:
                 pass
             return
-        await run_music_search(context, chat_id, user, query, platform)
+        try:
+            await run_music_search(context, chat_id, user, query, platform)
+        except Exception as exc:
+            log_exc(exc, "qry_handler")
+            try:
+                await q.answer(L(user.id, "err_generic"), show_alert=True)
+            except TelegramError:
+                pass
         return
 
     parts = data.split(":")
