@@ -298,6 +298,8 @@ BTN: Dict[str, Dict[str, str]] = {
     "song_id": {"fa": "🎵 شناسایی آهنگ این ویدیو", "en": "🎵 Identify this song"},
     "dl_music": {"fa": "🎧 دانلود نسخهٔ موزیک", "en": "🎧 Get the music"},
     "dl_this": {"fa": "🎧 دانلود این موزیک", "en": "🎧 Download this track"},
+    "dl_sc": {"fa": "☁️ دانلود از SoundCloud", "en": "☁️ Get from SoundCloud"},
+    "sc_none": {"fa": "☁️ در SoundCloud پیدا نشد.", "en": "☁️ Not found on SoundCloud."},
     "listen": {"fa": "🔗 گوش دادن آنلاین", "en": "🔗 Listen online"},
     "lyrics": {"fa": "📝 متن ترانه", "en": "📝 Lyrics"},
     "preview": {"fa": "⏱ پیش‌نمایش", "en": "⏱ Preview"},
@@ -845,6 +847,8 @@ def video_keyboard(tok: str, uid: int = 0) -> InlineKeyboardMarkup:
 
 def track_keyboard(qtok: str, listen_url: str = "", uid: int = 0) -> InlineKeyboardMarkup:
     rows = [[InlineKeyboardButton(B(uid, "dl_this"), callback_data=f"q:{qtok}")]]
+    # دکمه‌ی جایگزین: دانلود از SoundCloud (اگر یوتیوب در دسترس نبود)
+    rows.append([InlineKeyboardButton(B(uid, "dl_sc"), callback_data=f"sc:{qtok}")])
     extra = [
         InlineKeyboardButton(B(uid, "lyrics"), callback_data=f"ly:{qtok}"),
         InlineKeyboardButton(B(uid, "preview"), callback_data=f"pv:{qtok}"),
@@ -1138,14 +1142,14 @@ def dl_video_sync(url: str, prog: Dict[str, Any], platform: str = "other", downl
     return info, path
 
 
-def dl_audio_sync(query: str, download: bool = True) -> Tuple[Dict[str, Any], Optional[Path]]:
-    """جستجو (ytsearch) + دانلود صوت mp3 (sync)."""
+def dl_audio_sync(query: str, download: bool = True, search: str = "ytsearch1") -> Tuple[Dict[str, Any], Optional[Path]]:
+    """جستجو + دانلود صوت mp3 (sync). search: ytsearch1 | scsearch1 | ..."""
     opts = _ydl_base_opts()
     opts.pop("playlist_items", None)
     opts.update(
         {
             "format": "bestaudio/best",
-            "default_search": "ytsearch1",
+            "default_search": search,
             "postprocessors": [
                 {
                     "key": "FFmpegExtractAudio",
@@ -2004,7 +2008,9 @@ async def send_music_by_query(
         if status is None:
             status = await context.bot.send_message(chat_id, L(requester_id, "mus_search"),
                                                     parse_mode=ParseMode.HTML)
-        info, audio_path = await asyncio.to_thread(dl_audio_sync, query)
+        # انتخاب موتور جستجو بر اساس پلتفرم
+        search_prefix = "scsearch1" if platform == "soundcloud" else "ytsearch1"
+        info, audio_path = await asyncio.to_thread(dl_audio_sync, query, True, search_prefix)
 
         size = audio_path.stat().st_size
         if size > MAX_FILE_MB * MB:
@@ -2055,7 +2061,11 @@ async def send_music_by_query(
         add_history(requester_id, platform, "music", a_title, f"search://{query}")
     except Exception as exc:
         log_exc(exc, "send_music_by_query")
-        note = friendly_dl_error(exc) if isinstance(exc, yt_dlp.utils.DownloadError) else L(requester_id, "err_generic")
+        # اگر SoundCloud چیزی پیدا نکرد، پیام دوستانه‌تر نشان بده
+        if platform == "soundcloud" and isinstance(exc, RuntimeError) and "موزیکی پیدا نشد" in str(exc):
+            note = L(requester_id, "sc_none")
+        else:
+            note = friendly_dl_error(exc) if isinstance(exc, yt_dlp.utils.DownloadError) else L(requester_id, "err_generic")
         await notify_log_channel(context.bot, "send_music_by_query", f"user={requester_id} q={query}\n{exc}")
         try:
             await context.bot.send_message(chat_id, note, parse_mode=ParseMode.HTML)
@@ -2254,7 +2264,7 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     parts = data.split(":")
     head = parts[0] if parts else ""
 
-    simple_heads = ("s:", "v:", "q:", "ly:", "pv:", "rg:", "cf:", "f:", "pl:", "rh:")
+    simple_heads = ("s:", "sc:", "v:", "q:", "ly:", "pv:", "rg:", "cf:", "f:", "pl:", "rh:")
     matched = next((h for h in simple_heads if data.startswith(h)), None)
     if matched:
         tok = data[len(matched):]
@@ -2311,6 +2321,14 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
             if ent.get("kind") != "track":
                 return
             await send_music_by_query(context, chat_id, f"{ent.get('query')} song", user.id)
+            return
+
+        # --- دانلود از SoundCloud (جایگزین یوتیوب) ---
+        if matched == "sc:":
+            if ent.get("kind") != "track":
+                return
+            await send_music_by_query(context, chat_id, f"{ent.get('query')} song", user.id,
+                                       platform="soundcloud")
             return
 
         # --- متن ترانه ---
