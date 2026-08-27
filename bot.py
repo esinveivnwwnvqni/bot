@@ -2369,11 +2369,25 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         return
 
     # ---------- توکن‌های ساده (s/v/q/ly/pv/rg/f/pl/cf/iv/rh) ----------
+    # شاخه‌ی ویژه: qry: از pending استفاده می‌کند، نه REGISTRY
+    if data == "qry:sc" or data == "qry:yt":
+        platform = "soundcloud" if data == "qry:sc" else "youtube"
+        query = ud.get("pending", {}).get("query") or ""
+        chat_id = q.message.chat_id if isinstance(q.message, Message) and hasattr(q.message, "chat_id") else user.id
+        if not query:
+            try:
+                await q.answer(L(user.id, "search_empty"), show_alert=True)
+            except TelegramError:
+                pass
+            return
+        await run_music_search(context, chat_id, user, query, platform)
+        return
+
     parts = data.split(":")
     head = parts[0] if parts else ""
 
     simple_heads = ("s:", "sc:", "v:", "q:", "ly:", "pv:", "rg:", "cf:", "f:", "pl:", "rh:",
-                   "qry:", "scs:", "yt:")
+                   "scs:", "yt:")
     matched = next((h for h in simple_heads if data.startswith(h)), None)
     if matched:
         tok = data[len(matched):]
@@ -2438,19 +2452,6 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
                 return
             await send_music_by_query(context, chat_id, f"{ent.get('query')} song", user.id,
                                        platform="soundcloud")
-            return
-
-        # --- انتخاب پلتفرم برای جستجوی متنی ---
-        if matched == "qry:":
-            platform = "soundcloud" if data == "qry:sc" else "youtube"
-            query = ud.get("pending", {}).get("query") or ""
-            if not query:
-                try:
-                    await q.answer(L(user.id, "search_empty"), show_alert=True)
-                except TelegramError:
-                    pass
-                return
-            await run_music_search(context, chat_id, user, query, platform)
             return
 
         # --- دانلود یک نتیجه‌ی انتخاب‌شده از جستجو ---
